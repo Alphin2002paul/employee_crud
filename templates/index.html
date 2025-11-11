@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Employee Manager</title>
+	<style>
+		:root { --bg: #0b1020; --panel: #151a2e; --muted: #9aa3b2; --text: #eef2ff; --accent: #5b8cff; --accent-2:#22c55e; --danger:#ef4444; }
+		html, body { margin:0; padding:0; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+		header { padding:24px; background: linear-gradient(90deg, rgba(91,140,255,.15), rgba(34,197,94,.15)); border-bottom:1px solid #2a3150; }
+		h1 { margin:0; font-size: 20px; }
+		main { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+		.grid { display:grid; grid-template-columns: 1fr 2fr; gap: 20px; }
+		.panel { background: var(--panel); border: 1px solid #2a3150; border-radius: 10px; padding: 16px; }
+		.panel h2 { margin: 0 0 12px 0; font-size: 16px; }
+		label { display:block; font-size: 12px; color:var(--muted); margin: 10px 0 6px; }
+		input, select { width:100%; background:#0f1428; color:var(--text); border:1px solid #2a3150; border-radius:8px; padding:10px; }
+		input[type="date"] { padding:8px 10px; }
+		input[type="file"] { border:none; padding:0; }
+		.row { display:flex; gap:10px; }
+		.row > div { flex:1; }
+		button { background:var(--accent); color:#fff; border:none; padding:10px 14px; border-radius:8px; cursor:pointer; }
+		button.secondary { background:#334155; }
+		button.success { background:var(--accent-2); }
+		button.danger { background:var(--danger); }
+		table { width:100%; border-collapse: collapse; }
+		th, td { border-bottom:1px solid #232a46; padding:10px; font-size:14px; vertical-align: top; }
+		tr:hover { background:#111735; }
+		actions { display:flex; gap:8px; }
+		.badge { background:#0f1428; border:1px solid #2a3150; color:var(--muted); padding:2px 8px; border-radius:999px; font-size:12px; }
+		footer { margin:24px 0; color:var(--muted); font-size: 12px; }
+		.preview { max-height: 56px; border-radius:8px; border:1px solid #2a3150; }
+		.toolbar { display:flex; gap:10px; align-items:center; margin-bottom:12px; }
+		input.search { max-width:260px; }
+		.hidden { display:none; }
+		.help { color: var(--muted); font-size: 12px; margin-top: 4px; }
+	</style>
+</head>
+<body>
+	<header>
+		<h1>Employee Manager <span class="badge">Django REST API</span></h1>
+	</header>
+	<main>
+		<div class="grid">
+			<section class="panel">
+				<h2 id="form-title">Add Employee</h2>
+				<form id="employee-form">
+					<input type="hidden" id="employee-id">
+					<label for="name">Name</label>
+					<input id="name" name="name" placeholder="Jane Doe" required>
+
+					<label for="email">Email</label>
+					<input id="email" name="email" type="email" placeholder="jane@example.com" required>
+
+					<div class="row">
+						<div>
+							<label for="position">Position</label>
+							<input id="position" name="position" placeholder="Engineer">
+						</div>
+						<div>
+							<label for="department">Department</label>
+							<input id="department" name="department" placeholder="R&D">
+						</div>
+					</div>
+
+					<div class="row">
+						<div>
+							<label for="date_joined">Date Joined</label>
+							<input id="date_joined" name="date_joined" type="date">
+						</div>
+						<div>
+							<label for="is_active">Active</label>
+							<select id="is_active" name="is_active">
+								<option value="true" selected>Yes</option>
+								<option value="false">No</option>
+							</select>
+						</div>
+					</div>
+
+					<label for="photo">Photo (optional, max 5 MB)</label>
+					<input id="photo" name="photo" type="file" accept="image/*">
+					<div class="help">Leave empty to keep existing photo when updating. JPG/PNG reccommended.</div>
+
+					<div style="margin-top:12px; display:flex; gap:8px;">
+						<button id="submit-btn" type="submit">Create employee</button>
+						<button id="reset-btn" type="button" class="secondary">Reset</button>
+						<button id="delete-btn" type="button" class="danger hidden">Delete</button>
+					</div>
+					<div id="form-msg" class="help" style="margin-top:10px;"></div>
+				</form>
+			</section>
+
+			<section class="panel">
+				<div class="toolbar">
+					<input id="search" class="search" placeholder="Search name, email, position, department">
+					<select id="ordering">
+						<option value="-created_at" selected>Newest</option>
+						<option value="name">Name A→Z</option>
+						<option value="-name">Name Z→A</option>
+						<option value="email">Email A→Z</option>
+						<option value="-updated_at">Recently updated</option>
+					</select>
+					<button id="refresh-btn" class="secondary">Refresh list</button>
+				</div>
+				<table>
+					<thead>
+						<tr>
+							<th>Photo</th>
+							<th>Name / Email</th>
+							<th>Role</th>
+							<th>Dates</th>
+							<th>Active</th>
+							<th>Actions</th>
+						</tr>
+					</thead>
+					<tbody id="employees-body"></tbody>
+				</table>
+			</section>
+		</div>
+		<footer>API at <code>/api/employees/</code>. Photos served from <code>/media/</code>.</footer>
+	</main>
+
+	<script>
+		const API_BASE = "/api/employees/";
+		const form = document.getElementById("employee-form");
+		const fields = ["employee-id","name","email","position","department","date_joined","is_active","photo"]
+			.reduce((acc, id) => (acc[id] = document.getElementById(id), acc), {});
+		const tbody = document.getElementById("employees-body");
+		const formTitle = document.getElementById("form-title");
+		const submitBtn = document.getElementById("submit-btn");
+		const deleteBtn = document.getElementById("delete-btn");
+		const resetBtn = document.getElementById("reset-btn");
+		const formMsg = document.getElementById("form-msg");
+		const searchInput = document.getElementById("search");
+		const orderingSelect = document.getElementById("ordering");
+		const refreshBtn = document.getElementById("refresh-btn");
+
+		function toBool(val) { return String(val) === "true"; }
+
+		function showMessage(text, ok=true) {
+			formMsg.textContent = text;
+			formMsg.style.color = ok ? "#22c55e" : "#ef4444";
+			if (!text) formMsg.removeAttribute("style");
+		}
+
+		function resetForm() {
+			form.reset();
+			fields["employee-id"].value = "";
+			formTitle.textContent = "Add Employee";
+			submitBtn.textContent = "Create employee";
+			deleteBtn.classList.add("hidden");
+			showMessage("");
+		}
+
+		function fillForm(emp) {
+			fields["employee-id"].value = emp.id;
+			fields["name"].value = emp.name || "";
+			fields["email"].value = emp.email || "";
+			fields["position"].value = emp.position || "";
+			fields["department"].value = emp.department || "";
+			fields["date_joined"].value = emp.date_joined || "";
+			fields["is_active"].value = String(emp.is_active);
+			fields["photo"].value = ""; // don't prefill file input
+			formTitle.textContent = "Edit Employee";
+			submitBtn.textContent = "Update employee";
+			deleteBtn.classList.remove("hidden");
+			showMessage("");
+		}
+
+		function rowTemplate(emp) {
+			const photo = emp.photo ? `<img class="preview" src="${emp.photo}" alt="photo">` : `<span class="badge">No photo</span>`;
+			return `
+				<tr data-id="${emp.id}">
+					<td>${photo}</td>
+					<td><strong>${emp.name}</strong><br><span class="help">${emp.email}</span></td>
+					<td>${emp.position || "-"}<br><span class="help">${emp.department || "-"}</span></td>
+					<td>
+						<span class="help">Joined: ${emp.date_joined || "-"}</span><br>
+						<span class="help">Updated: ${new Date(emp.updated_at).toLocaleString()}</span>
+					</td>
+					<td>${emp.is_active ? "Yes" : "No"}</td>
+					<td>
+						<button class="secondary" data-action="edit">Edit</button>
+						<button class="danger" data-action="delete">Delete</button>
+					</td>
+				</tr>
+			`;
+		}
+
+		async function listEmployees() {
+			const params = new URLSearchParams();
+			const q = searchInput.value.trim();
+			if (q) params.set("search", q);
+			const ord = orderingSelect.value;
+			if (ord) params.set("ordering", ord);
+			const res = await fetch(API_BASE + "?" + params.toString());
+			const data = await res.json();
+			const results = Array.isArray(data) ? data : data.results || [];
+			tbody.innerHTML = results.map(rowTemplate).join("");
+		}
+
+		async function createEmployee(formData) {
+			const res = await fetch(API_BASE, { method: "POST", body: formData });
+			if (!res.ok) throw await res.json();
+			return res.json();
+		}
+
+		async function patchEmployee(id, payload, isMultipart=false) {
+			let options = { method: "PATCH" };
+			if (isMultipart) {
+				options.body = payload;
+			} else {
+				options.headers = { "Content-Type": "application/json" };
+				options.body = JSON.stringify(payload);
+			}
+			const res = await fetch(API_BASE + id + "/", options);
+			if (!res.ok) throw await res.json();
+			return res.json();
+		}
+
+		async function deleteEmployee(id) {
+			const res = await fetch(API_BASE + id + "/", { method: "DELETE" });
+			if (!res.ok) throw await res.text();
+		}
+
+		form.addEventListener("submit", async (e) => {
+			e.preventDefault();
+			showMessage("Submitting...", true);
+			try {
+				const id = fields["employee-id"].value;
+				const hasPhoto = fields.photo.files && fields.photo.files.length > 0;
+				if (!id) {
+					const fd = new FormData();
+					fd.set("name", fields.name.value);
+					fd.set("email", fields.email.value);
+					fd.set("position", fields.position.value);
+					fd.set("department", fields.department.value);
+					if (fields.date_joined.value) fd.set("date_joined", fields.date_joined.value);
+					fd.set("is_active", String(toBool(fields.is_active.value)));
+					if (hasPhoto) fd.set("photo", fields.photo.files[0]);
+					await createEmployee(fd);
+					showMessage("Created sucessfully.");
+					resetForm();
+				} else {
+					if (hasPhoto) {
+						const fd = new FormData();
+						fd.set("name", fields.name.value);
+						fd.set("email", fields.email.value);
+						fd.set("position", fields.position.value);
+						fd.set("department", fields.department.value);
+						fd.set("is_active", String(toBool(fields.is_active.value)));
+						if (fields.date_joined.value) fd.set("date_joined", fields.date_joined.value);
+						fd.set("photo", fields.photo.files[0]);
+						await patchEmployee(id, fd, true);
+					} else {
+						const payload = {
+							name: fields.name.value,
+							email: fields.email.value,
+							position: fields.position.value,
+							department: fields.department.value,
+							is_active: toBool(fields.is_active.value),
+							date_joined: fields.date_joined.value || null
+						};
+						await patchEmployee(id, payload, false);
+					}
+					showMessage("Updated succesfully.");
+				}
+				await listEmployees();
+			} catch (err) {
+				const msg = (err && err.detail) ? err.detail : JSON.stringify(err);
+				showMessage("Error: " + msg, false);
+			}
+		});
+
+		resetBtn.addEventListener("click", resetForm);
+
+		deleteBtn.addEventListener("click", async () => {
+			const id = fields["employee-id"].value;
+			if (!id) return;
+			if (!confirm("Delete this employee? This removes the photo file as well.")) return;
+			try {
+				await deleteEmployee(id);
+				showMessage("Deleted.");
+				resetForm();
+				await listEmployees();
+			} catch (e) {
+				showMessage("Error deleting employee.", false);
+			}
+		});
+
+		tbody.addEventListener("click", async (e) => {
+			const btn = e.target.closest("button");
+			if (!btn) return;
+			const tr = e.target.closest("tr");
+			const id = tr?.dataset?.id;
+			if (!id) return;
+			if (btn.dataset.action === "edit") {
+				try {
+					const res = await fetch(API_BASE + id + "/");
+					const emp = await res.json();
+					fillForm(emp);
+					window.scrollTo({ top: 0, behavior: "smooth" });
+				} catch {
+					showMessage("Error loading employee.", false);
+				}
+			} else if (btn.dataset.action === "delete") {
+				deleteBtn.click();
+			}
+		});
+
+		searchInput.addEventListener("input", () => {
+			// Debounce light
+			clearTimeout(searchInput._t);
+			searchInput._t = setTimeout(listEmployees, 300);
+		});
+		orderingSelect.addEventListener("change", listEmployees);
+		refreshBtn.addEventListener("click", listEmployees);
+
+		// Initial load
+		resetForm();
+		listEmployees();
+	</script>
+</body>
+</html>
+
+
